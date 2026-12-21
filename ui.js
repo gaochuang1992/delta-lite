@@ -17,7 +17,7 @@ var COMMUNITY_INFO = {
     "• 跨账号智能排班（按各账号制造进度自动轮询）\n" +
     "• 游戏改版优先适配与群内一对一答疑\n\n" +
     "开源地址：https://github.com/gaochuang1992/delta-lite\n" +
-    "交流群 / 联系作者：（发布前请替换为你的 QQ 群号或联系方式）"
+    "交流群 / 联系作者：QQ 群 613386045"
 };
 
 var UI_ERR = "/sdcard/三角洲助手/ui-lite-error.log";

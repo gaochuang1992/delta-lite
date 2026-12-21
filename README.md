@@ -101,7 +101,7 @@ delta-lite/
 ## 五、交流反馈 & 完整版（Pro）
 
 - **问题反馈 / 机型适配**：欢迎直接提 [GitHub Issues](https://github.com/gaochuang1992/delta-lite/issues)
-- **玩家交流群 / 完整多账号版**：`（发布前请替换为你的 QQ 群号 / 联系方式 / 视频主页链接）`
+- **玩家交流群 / 完整多账号版**：QQ 群 `613386045`
 
 ---
 
