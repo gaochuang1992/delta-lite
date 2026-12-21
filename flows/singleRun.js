@@ -71,6 +71,9 @@ function dump(tag) {
 function tryDismissPopup(img) {
   if (!img || !cfg().ui.dismissPopup) return false;
   var p = cfg().points;
+  // 大厅右下角绿色「行前备战」按钮清晰可见 → 当前没有被全屏弹窗遮挡，绝不误点右上角
+  if (util.colorCount(img, 0.885 * S.W, 0.915 * S.H,
+    0.09 * S.W, 0.03 * S.H, 2, "green") >= 60) return false;
   var lum = util.meanLum(img, 48);
   if (lum < 0 || lum > cfg().ui.popupDarkMean) return false;
 
@@ -83,6 +86,24 @@ function tryDismissPopup(img) {
   util.clickPoint(p.popupClose[0], p.popupClose[1], 4);
   sleep(1500);
   return true;
+}
+
+/** 首次/新号点「前往游玩」后可能弹出「烽火地带」模式介绍弹窗，需再点中间的「进入游戏」 */
+function tryEnterGamePopup() {
+  if (!ocrMod.available()) return false;
+  var list = ocrMod.items();
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i];
+    if (!/^\s*进入游戏\s*$/.test(it.text)) continue;
+    if (it.cx < S.W * 0.25 || it.cx > S.W * 0.75) continue;
+    if (it.cy < S.H * 0.45 || it.cy > S.H * 0.90) continue;
+    util.log("检测到模式介绍弹窗 → 点「进入游戏」@(" + Math.round(it.cx) + "," + Math.round(it.cy) + ")");
+    util.clickAt(it.cx, it.cy);
+    sleep(2200);
+    ocrMod.clearCache();
+    return true;
+  }
+  return false;
 }
 
 function dismissCongrats() {
@@ -143,10 +164,15 @@ function waitModePage(ms) {
 function waitLobby(ms) {
   var end = Date.now() + ms;
   var lastDismiss = 0;
+  var lastEnterPopup = 0;
   var startedAt = Date.now();
   var lastX = 0;
   while (Date.now() < end && S.running) {
     if (dismissCongrats()) continue;
+    if (Date.now() - lastEnterPopup > 4000 && tryEnterGamePopup()) {
+      lastEnterPopup = Date.now();
+      continue;
+    }
     if (Date.now() - startedAt > 15000 && Date.now() - lastX > 5000) {
       if (tryCornerX()) { lastX = Date.now(); continue; }
     }
@@ -189,19 +215,23 @@ function enterLobby() {
   }
   util.log("模式页确认: " + (how === "green" ? "绿色条" : "OCR 文字"));
 
-  var hit = false;
-  if (ocrMod.available()) hit = !!tapNear(RE.goPlay, p.goPlay[0], p.goPlay[1], 500);
-  if (!hit) {
-    util.log("按坐标点「前往游玩」");
-    util.clickPoint(p.goPlay[0], p.goPlay[1], 6);
+  if (!tryEnterGamePopup()) {
+    var hit = false;
+    if (ocrMod.available()) hit = !!tapNear(RE.goPlay, p.goPlay[0], p.goPlay[1], 500);
+    if (!hit) {
+      util.log("按坐标点「前往游玩」");
+      util.clickPoint(p.goPlay[0], p.goPlay[1], 6);
+    }
   }
 
   util.log("等待进入大厅...");
   var how2 = waitLobby(cfg().session.lobbyMs);
   if (!how2 && S.running) {
-    util.log("第一次没进大厅，补点一次「前往游玩」再等 " +
-      Math.round(cfg().session.retryLobbyMs / 1000) + "s");
-    util.clickPoint(p.goPlay[0], p.goPlay[1], 6);
+    if (!tryEnterGamePopup()) {
+      util.log("第一次没进大厅，补点一次「前往游玩」再等 " +
+        Math.round(cfg().session.retryLobbyMs / 1000) + "s");
+      util.clickPoint(p.goPlay[0], p.goPlay[1], 6);
+    }
     how2 = waitLobby(cfg().session.retryLobbyMs);
   }
 

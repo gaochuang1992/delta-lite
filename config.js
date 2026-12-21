@@ -118,7 +118,7 @@ module.exports = {
     enterGameTexts: ["进入游戏", "开始游戏", "点击进入", "点击屏幕继续"],
     safeDismissTexts: [],
     dismissPopup: true,
-    popupDarkMean: 54
+    popupDarkMean: 50
   },
 
   /* ------------------------------------------------------------------
