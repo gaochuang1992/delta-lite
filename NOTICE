@@ -1,0 +1,26 @@
+洲小工具
+Copyright (c) 2026 洲小工具 contributors
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+本项目中除另有说明的第三方组件外，代码以 Mozilla Public License 2.0
+(MPL-2.0) 许可发布。许可证全文见同目录 LICENSE 文件。
+
+第三方组件
+----------
+AutoJs6
+  项目地址: https://github.com/SuperMonster003/AutoJs6
+  许可证: Mozilla Public License 2.0 (MPL-2.0)
+  说明: 本项目的运行与打包使用 AutoJs6；打包后的 APK 包含 AutoJs6 运行时。
+        当前使用的 AutoJs6 版本为 6.8.0。AutoJs6 源码可通过上述项目地址获取。
+
+Rapid OCR 及其他依赖
+  本项目使用 AutoJs6 的 Rapid OCR 插件进行 OCR。该插件及其依赖/模型
+  遵循各自附带的许可证和声明；分发包含它们的 APK 时请保留相应声明。
+
+源码获取义务
+------------
+分发由 AutoJs6 打包的 APK 时，请同时向接收者提供 AutoJs6 对应版本的
+源码获取方式，并保留本 NOTICE 和 LICENSE。
