@@ -655,7 +655,8 @@ function collectStations(account) {
       util.log("「" + name + "」有成品 → 点空白收取");
       tapBlank();
       got++;
-      sleep(1900);
+      sleep(2000);
+      ocrMod.clearCache();
       t = text();
     } else {
       var coll = findText(RE.collect);
@@ -664,24 +665,29 @@ function collectStations(account) {
         util.clickAt(coll.cx, coll.cy);
         got++;
         sleep(2000);
+        ocrMod.clearCache();
         var okBtn = findText(/^\s*(确定|确认)\s*$/);
         if (okBtn) {
           util.clickAt(okBtn.cx, okBtn.cy);
           sleep(1500);
+          ocrMod.clearCache();
         }
         t = text();
       }
     }
 
-    // 收取后可能已回到总览 → 再点一次进制造页准备补产
-    if (!RE.stationPage.test(t) && isOverview()) {
-      util.log("收取后回到总览 → 重新打开「" + name + "」");
-      var hdr2 = findText(new RegExp(name));
-      if (hdr2) {
-        util.clickAt(hdr2.cx, hdr2.cy + 170);
-        sleep(2400);
-        t = text();
-      }
+    // 收取后可能已回到总览 → 重新点进制造页准备补产（动画未结束时首击易被吞，最多尝试 3 次）
+    for (var reopen = 1; reopen <= 3 && !RE.stationPage.test(t) && isOverview() && S.running; reopen++) {
+      util.log(reopen === 1
+        ? ("收取后回到总览 → 重新打开「" + name + "」")
+        : ("「" + name + "」仍在总览页 → 补点重试（第 " + reopen + " 次）"));
+      ocrMod.clearCache();
+      var hdr2 = findText(new RegExp(name)) || hdr;
+      if (!hdr2) break;
+      util.clickAt(hdr2.cx, hdr2.cy + 170);
+      sleep(2500);
+      ocrMod.clearCache();
+      t = text();
     }
 
     if (RE.stationPage.test(t)) {
