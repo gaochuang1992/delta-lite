@@ -1,8 +1,8 @@
 /**
  * 洲小工具 Lite · 单账号完整流程
  * ------------------------------------------------------------------
- * 流程：检查制造到点状态 → 启动/直登游戏 → 进烽火地带大厅 → 特勤处收取与补产
- * 说明：单账号版不执行退出登录和切号循环，跑完保留当前登录态，
+ * 流程：检查制造到点状态 → 拉起已登录的游戏 → 进烽火地带大厅 → 特勤处收取与补产
+ * 说明：单账号版不做 QQ 登录与切号，请先手动登录游戏并保持登录态；
  *       空闲时由常驻调度按配置退出游戏省电。
  */
 var util = require("../lib/util.js");
@@ -10,7 +10,6 @@ var ui = require("../lib/ui.js");
 var ocrMod = require("../lib/ocr.js");
 var game = require("../lib/game.js");
 var craftState = require("../lib/craftState.js");
-var login = require("./login.js");
 var specialOps = require("./specialOps.js");
 var S = require("../lib/state.js").S;
 
@@ -199,6 +198,43 @@ function inLobbyQuick() {
   return false;
 }
 
+/** 拉起已登录的游戏并等待进入前台（不做 QQ 授权登录） */
+function launchGame() {
+  util.log("== 启动 " + cfg().game.label + " ==");
+  S.pkg = game.resolve();
+
+  var launched = false;
+  if (!S.pkg) {
+    var guess = (cfg().game.packages && cfg().game.packages[0]) || "";
+    if (guess && game.launchExplicit(guess)) {
+      S.pkg = guess;
+      launched = true;
+    } else {
+      util.log("未解析到游戏包名，请检查 config.game.packages");
+      return false;
+    }
+  }
+
+  util.log("游戏包名: " + S.pkg);
+  if (!game.foreground(S.pkg) && !launched) {
+    if (!game.launch(S.pkg)) return false;
+    util.log("已发送启动命令，等待游戏进入前台...");
+  }
+  if (!game.waitForeground(S.pkg, cfg().timing.launchMs)) {
+    util.log("等待游戏进入前台超时");
+    return false;
+  }
+  util.log("游戏已在前台");
+  util.sleepRand(2000, 3500);
+
+  if (ui.loginAnchorVisible(true) === true) {
+    util.log("检测到游戏停在登录页，请先手动登录游戏后再运行");
+    util.toastMsg("请先手动登录游戏后再运行");
+    return false;
+  }
+  return true;
+}
+
 function enterLobby() {
   if (inLobbyQuick()) {
     util.log("当前已在行前备战大厅");
@@ -273,8 +309,8 @@ function run() {
   }
   util.log("游戏包名: " + (S.pkg || "(未解析)"));
 
-  if (!login.run()) {
-    util.log("登录/启动游戏失败，本轮中止");
+  if (!launchGame()) {
+    util.log("启动游戏失败或游戏未登录，本轮中止");
     return false;
   }
 
@@ -323,9 +359,9 @@ function scanCraft() {
   }
 
   if (!ready) {
-    if (!login.run()) {
-      util.log("登录/启动游戏失败，无法读取制造列表");
-      util.toastMsg("进入游戏失败，无法读取制造列表");
+    if (!launchGame()) {
+      util.log("启动游戏失败或游戏未登录，无法读取制造列表");
+      util.toastMsg("请先手动登录游戏后再读取制造列表");
       return false;
     }
     var t1 = String(pool() || "");
