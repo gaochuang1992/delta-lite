@@ -16,7 +16,11 @@ var S = require("../lib/state.js").S;
 var RE = {
   goPlay: /前往游玩/,
   modePage: /前往游玩|烽火地带|全面战场|黑潮爆破/,
-  lobby: /行前备战|特勤处|部门|交易行|仓库|改枪台/
+  overview: /进入特勤处|升级制造/,
+  lobbyStrict: /行前备战/,
+  exitAsk: /确定退出登录|是否退出游戏|退出登录|退出游戏/,
+  cancelBtn: /^\s*取消\s*$/,
+  recoverBtn: /^\s*(返回备战|返回大厅|重新连接|重连|知道了|我知道了)\s*$/
 };
 
 function cfg() { return S.cfg; }
@@ -184,18 +188,120 @@ function waitLobby(ms) {
         continue;
       }
     }
-    if (ocrMod.available() && RE.lobby.test(pool())) return "text";
+    if (ocrMod.available() && isLobbyText(pool())) return "text";
     sleep(900);
   }
   return "";
+}
+
+function isLobbyText(t) {
+  var s = String(t || "");
+  if (!s) return false;
+  if (RE.overview.test(s)) return false;
+  if (RE.lobbyStrict.test(s)) return true;
+  if (/特勤处/.test(s) && /仓库|交易行|部门|改枪台/.test(s)) return true;
+  return false;
+}
+
+function inOverviewQuick() {
+  return ocrMod.available() && RE.overview.test(pool());
 }
 
 function inLobbyQuick() {
   var img = util.capture();
   if (img && util.colorCount(img, 0.885 * S.W, 0.915 * S.H,
     0.09 * S.W, 0.03 * S.H, 2, "green") >= 60) return true;
-  if (ocrMod.available() && RE.lobby.test(pool())) return true;
+  if (ocrMod.available() && isLobbyText(pool())) return true;
   return false;
+}
+
+function inModeQuick() {
+  var p = cfg().points;
+  var img = util.capture();
+  if (img && util.colorCount(img, p.goPlay[0] * S.W, p.goPlay[1] * S.H,
+    0.09 * S.W, 0.028 * S.H, 2, "green") >= 60) return true;
+  if (ocrMod.available()) {
+    var t = pool();
+    if (RE.goPlay.test(t) || (RE.modePage.test(t) && /进入游戏/.test(t))) return true;
+  }
+  return false;
+}
+
+/** 误触弹出「退出登录/退出游戏」确认框时立刻点取消，防止把账号/游戏退掉 */
+function dismissExitConfirm() {
+  if (!ocrMod.available()) return false;
+  var t = pool();
+  if (!RE.exitAsk.test(t)) return false;
+  var list = ocrMod.items();
+  var hit = null;
+  for (var i = 0; i < list.length; i++) {
+    if (RE.cancelBtn.test(list[i].text)) { hit = list[i]; break; }
+  }
+  if (hit) {
+    util.clickBox(hit);
+  } else {
+    util.clickPoint(0.402, 0.677, 8);
+  }
+  util.log("检测到退出确认框 → 点「取消」保持登录态");
+  util.sleepHuman(1200);
+  ocrMod.clearCache();
+  return true;
+}
+
+/** 点击常见恢复/返回按钮（如 3D 房间里的「返回备战」、断线「重新连接」、提示框「知道了」） */
+function tapRecoverButton() {
+  if (!ocrMod.available()) return false;
+  var list = ocrMod.items();
+  for (var i = 0; i < list.length; i++) {
+    var it = list[i];
+    if (!RE.recoverBtn.test(it.text)) continue;
+    util.log("检测到恢复按钮 → 点「" + it.text + "」@(" + Math.round(it.cx) + "," + Math.round(it.cy) + ")");
+    util.clickBox(it);
+    util.sleepHuman(1800);
+    ocrMod.clearCache();
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 智能归位：当前游戏停在仓库/交易行/活动页/3D房间/二级弹窗等任意界面时，
+ * 渐进式清弹窗 + 安全返回，直到回到大厅、特勤处总览或模式选择页。
+ * 返回: "overview" | "lobby" | "mode" | "login" | ""
+ */
+function recoverToReady(maxSteps) {
+  var limit = maxSteps || 6;
+  for (var step = 0; step <= limit && S.running && !S.securityTripped; step++) {
+    if (S.pkg && !game.foreground(S.pkg)) {
+      util.log("归位过程中游戏不在前台 → 重新拉起游戏");
+      game.launch(S.pkg);
+      game.waitForeground(S.pkg, 15000);
+      util.sleepHuman(1800);
+      ocrMod.clearCache();
+    }
+
+    if (ui.loginAnchorVisible(true) === true) return "login";
+    if (inOverviewQuick()) return "overview";
+    if (inLobbyQuick()) return "lobby";
+    if (inModeQuick()) return "mode";
+    if (step === limit) break;
+
+    if (dismissExitConfirm()) continue;
+    if (dismissCongrats()) continue;
+    if (tryEnterGamePopup()) continue;
+    if (tapRecoverButton()) continue;
+    if (tryDismissPopup(util.capture()) || tryCornerX()) {
+      ocrMod.clearCache();
+      continue;
+    }
+
+    util.log("当前不在大厅/模式页（第 " + (step + 1) + "/" + limit + " 步）→ 按返回键尝试归位");
+    try { back(); } catch (eB) { /* ignore */ }
+    util.sleepHuman(1700);
+    ocrMod.clearCache();
+    dismissExitConfirm();
+  }
+  return "";
 }
 
 /** 拉起已登录的游戏并等待进入前台（不做 QQ 授权登录） */
@@ -236,20 +342,31 @@ function launchGame() {
 }
 
 function enterLobby() {
-  if (inLobbyQuick()) {
+  var where = recoverToReady(6);
+  if (S.securityTripped) return false;
+  if (where === "overview") {
+    util.log("当前已在特勤处总览，直接进入收产");
+    return true;
+  }
+  if (where === "lobby") {
     util.log("当前已在行前备战大厅");
     return true;
+  }
+  if (where === "login") {
+    util.log("检测到游戏停在登录页，请先手动登录游戏后再运行");
+    util.toastMsg("请先手动登录游戏后再运行");
+    return false;
   }
 
   util.log("== 选择烽火地带 / 前往游玩 ==");
   var p = cfg().points;
-  var how = waitModePage(60000);
+  var how = (where === "mode") ? "ready" : waitModePage(25000);
   if (!how) {
-    if (inLobbyQuick()) return true;
+    if (inOverviewQuick() || inLobbyQuick()) return true;
     dump("mode-page-missing");
     return false;
   }
-  util.log("模式页确认: " + (how === "green" ? "绿色条" : "OCR 文字"));
+  util.log("模式页确认: " + (how === "green" ? "绿色条" : (how === "ready" ? "已归位" : "OCR 文字")));
 
   if (!tryEnterGamePopup()) {
     var hit = false;
