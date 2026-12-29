@@ -66,10 +66,10 @@ function actionButton() {
 function tapBlank() {
   var hit = findText(/点击空白跳过/);
   if (hit) {
-    util.clickAt(hit.cx, hit.cy);
+    util.clickBox(hit);
     return true;
   }
-  util.clickAt(S.W * 0.5, S.H * 0.93);
+  util.clickAt(S.W * 0.5, S.H * 0.93, 26);
   return false;
 }
 
@@ -117,7 +117,7 @@ function enterOverview() {
     util.log("大厅里找不到「特勤处」入口（重试 15s 仍没读到）");
     return false;
   }
-  util.clickAt(hit.cx, hit.cy);
+  util.clickBox(hit);
   util.log("点「特勤处」@(" + Math.round(hit.cx) + "," + Math.round(hit.cy) + ")");
   return waitFor(isOverview, 15000);
 }
@@ -127,7 +127,7 @@ function backToLobby() {
     if (inLobby()) return true;
     util.log("返回大厅（第 " + i + " 次）");
     try { back(); } catch (e) { /* ignore */ }
-    sleep(1500);
+    util.sleepHuman(1500);
   }
   return inLobby();
 }
@@ -248,9 +248,9 @@ function selectFirstItem() {
   var info = leftListInfo(true);
   if (!info.items.length) return false;
   var best = info.items[0];
-  util.clickAt(best.cx, best.cy);
+  util.clickBox(best);
   util.log("选中列表第一项「" + best.text + "」@(" + Math.round(best.cx) + "," + Math.round(best.cy) + ")");
-  sleep(1800);
+  util.sleepHuman(1800);
   ocrMod.clearCache();
   return true;
 }
@@ -287,10 +287,10 @@ function selectTargetItem(station, targetName) {
 
     var hit = exact || fuzzy;
     if (hit) {
-      util.clickAt(hit.cx, hit.cy);
+      util.clickBox(hit);
       util.log("「" + station + "」选中配置物品「" + hit.text + "」@(" +
         Math.round(hit.cx) + "," + Math.round(hit.cy) + ")");
-      sleep(1800);
+      util.sleepHuman(1800);
       ocrMod.clearCache();
       return true;
     }
@@ -506,8 +506,8 @@ function craftHere(name, accKey, account) {
   if (b) btnText = "（OCR: " + b.text + "）";
 
   util.log("「" + name + "」点按钮位" + btnText + (chosenItem ? " [" + chosenItem + "]" : ""));
-  util.clickPoint(BTN[0], BTN[1], 4);
-  sleep(2400);
+  util.clickPoint(BTN[0], BTN[1], 14);
+  util.sleepHuman(2400);
   ocrMod.clearCache();
 
   var t2 = text();
@@ -522,9 +522,21 @@ function craftHere(name, accKey, account) {
   if (/清单|合计|总价|单价|补齐/.test(t2)) {
     var amt = String(t2).match(/(\d{1,3}(?:,\d{3})+|\d{4,})/);
     util.log("「" + name + "」弹出补齐清单" + (amt ? "（合计 " + amt[1] + "）" : "") + " → 确认购买");
-    util.clickPoint(BUY_CONFIRM[0], BUY_CONFIRM[1], 4);
-    sleep(2800);
+    util.clickPoint(BUY_CONFIRM[0], BUY_CONFIRM[1], 12);
+    util.sleepHuman(2800);
     ocrMod.clearCache();
+
+    // 购买时若遇到材料涨价，会弹出「价格变动提醒」二次确认框，自动再确认购买（最多 2 次）
+    for (var pv = 1; pv <= 2 && S.running && !S.securityTripped; pv++) {
+      var tPv = text();
+      if (!/价格变动提醒|价格有变动|请确认是否购买/.test(tPv)) break;
+      var pct = String(tPv).match(/\([+-]?\d+%\)/);
+      util.log("「" + name + "」弹出「价格变动提醒」" + (pct ? pct[0] : "") + "（第 " + pv + " 次）→ 确认按新价购买");
+      util.clickPoint(BUY_CONFIRM[0], BUY_CONFIRM[1], 12);
+      util.sleepHuman(2800);
+      ocrMod.clearCache();
+    }
+    if (S.securityTripped) return false;
 
     if (/剩余时间/.test(text())) {
       var s2 = recordRemain(accKey, name, chosenItem);
@@ -536,8 +548,8 @@ function craftHere(name, accKey, account) {
     var g2 = buttonGreen();
     if (g2 >= 150) {
       util.log("「" + name + "」材料已补齐 → 再点一次开始生产");
-      util.clickPoint(BTN[0], BTN[1], 4);
-      sleep(2400);
+      util.clickPoint(BTN[0], BTN[1], 14);
+      util.sleepHuman(2400);
       ocrMod.clearCache();
       if (/剩余时间/.test(text())) {
         var s3 = recordRemain(accKey, name, chosenItem);
@@ -597,10 +609,103 @@ function overviewTimes() {
 }
 
 /** 逐个台子：收取 + 补产。返回收取件数 */
+/** 单个台子的进入 → 收取 → 补产 → 退回总览；返回 { got, crafted, remainSec } */
+function processStation(name, accKey, account) {
+  var res = { got: 0, crafted: 0, remainSec: 0 };
+  var hdr = findText(new RegExp(name));
+  if (!hdr) {
+    util.log("总览里找不到「" + name + "」，跳过");
+    return res;
+  }
+
+  util.log("检查「" + name + "」");
+  util.clickAt(hdr.cx, hdr.cy + 170, 18);
+  util.sleepHuman(2600);
+  ocrMod.clearCache();
+
+  var t = text();
+
+  // 不管这个账号允不允许补产，都记录一次进度，定时筛选才有依据
+  if (RE.stationPage.test(t)) {
+    var rm = String(t).match(/剩余时间[：:]\s*(\d{1,2}:\d{2}:\d{2})/);
+    if (rm) {
+      res.remainSec = craftState.parseHms(rm[1]);
+      if (accKey) {
+        craftState.setStation(accKey, name, selectedDetailName(), res.remainSec);
+        craftState.clearRetry(accKey, name);
+      }
+    } else if (accKey) {
+      craftState.setStation(accKey, name, "", 0);
+    }
+  }
+
+  if (RE.reward.test(t)) {
+    util.log("「" + name + "」有成品 → 点空白收取");
+    tapBlank();
+    res.got++;
+    util.sleepHuman(2000);
+    ocrMod.clearCache();
+    t = text();
+  } else {
+    var coll = findText(RE.collect);
+    if (coll) {
+      util.log("「" + name + "」有「" + coll.text + "」→ 点击收取");
+      util.clickBox(coll);
+      res.got++;
+      util.sleepHuman(2000);
+      ocrMod.clearCache();
+      var okBtn = findText(/^\s*(确定|确认)\s*$/);
+      if (okBtn) {
+        util.clickBox(okBtn);
+        util.sleepHuman(1500);
+        ocrMod.clearCache();
+      }
+      t = text();
+    }
+  }
+
+  // 收取后可能已回到总览 → 重新点进制造页准备补产（动画未结束时首击易被吞，最多尝试 3 次）
+  for (var reopen = 1; reopen <= 3 && !RE.stationPage.test(t) && isOverview() && S.running; reopen++) {
+    util.log(reopen === 1
+      ? ("收取后回到总览 → 重新打开「" + name + "」")
+      : ("「" + name + "」仍在总览页 → 补点重试（第 " + reopen + " 次）"));
+    ocrMod.clearCache();
+    var hdr2 = findText(new RegExp(name)) || hdr;
+    if (!hdr2) break;
+    util.clickAt(hdr2.cx, hdr2.cy + 170, 18);
+    util.sleepHuman(2500);
+    ocrMod.clearCache();
+    t = text();
+  }
+
+  if (RE.stationPage.test(t)) {
+    if (craftAllowed(account)) {
+      if (craftHere(name, accKey, account)) res.crafted++;
+    } else {
+      util.log("「" + name + "」制造页（本账号未开启补产）");
+    }
+  } else {
+    util.log("「" + name + "」状态不明: " + String(t).replace(/\n/g, " | ").slice(0, 200));
+    var btn0 = actionButton();
+    util.log("   动作按钮: " + (btn0 ? ("「" + btn0.text + "」@(" + Math.round(btn0.cx) + "," + Math.round(btn0.cy) + ")") : "没找到"));
+  }
+
+  if (!isOverview()) {
+    try { back(); } catch (e2) { /* ignore */ }
+    util.sleepHuman(1600);
+    ocrMod.clearCache();
+  }
+  return res;
+}
+
+/** 逐个台子：收取 + 补产（对即将完成的台子支持收完其他台后原地等完顺手收掉）。返回收取件数 */
 function collectStations(account) {
   var got = 0;
   var crafted = 0;
   var accKey = (account && (account.uin || account.name)) || "";
+  var waitNearSec = (cfg().session && typeof cfg().session.waitNearDoneSec === "number")
+    ? Math.max(0, cfg().session.waitNearDoneSec) : 180;
+  var nearDone = [];
 
   // 先读一次总览卡片，能读到的台子就不用点进去了
   var times = overviewTimes();
@@ -610,7 +715,7 @@ function collectStations(account) {
   }
   if (names.length) util.log("总览卡片读到: " + names.join(" / "));
 
-  for (var i = 0; i < STATIONS.length && S.running; i++) {
+  for (var i = 0; i < STATIONS.length && S.running && !S.securityTripped; i++) {
     var name = STATIONS[i];
     if (!isOverview()) {
       util.log("不在总览页，退回重进");
@@ -618,93 +723,54 @@ function collectStations(account) {
       times = overviewTimes();
     }
 
-    // 总览已经读到还在生产 → 记下时间直接跳过，不点进去
-    if (times[name] && times[name] > 120) {
+    // 总览已经读到还在生产：超过等待阈值直接跳过；在等待阈值内先记下，收完其他台再原地等完
+    if (times[name] && times[name] > 0) {
       if (accKey) {
         craftState.setStation(accKey, name, "", times[name]);
         craftState.clearRetry(accKey, name);
       }
-      util.log("「" + name + "」还剩 " + hms(times[name]) + "（总览读到），跳过");
-      continue;
-    }
-
-    var hdr = findText(new RegExp(name));
-    if (!hdr) {
-      util.log("总览里找不到「" + name + "」，跳过");
-      continue;
-    }
-
-    util.log("检查「" + name + "」");
-    util.clickAt(hdr.cx, hdr.cy + 170);
-    sleep(2600);
-
-    var t = text();
-
-    // 不管这个账号允不允许补产，都记录一次进度，定时筛选才有依据
-    if (accKey && RE.stationPage.test(t)) {
-      var rm = String(t).match(/剩余时间[：:]\s*(\d{1,2}:\d{2}:\d{2})/);
-      if (rm) {
-        craftState.setStation(accKey, name, selectedDetailName(), craftState.parseHms(rm[1]));
-        craftState.clearRetry(accKey, name);
-      } else {
-        craftState.setStation(accKey, name, "", 0);
+      if (waitNearSec > 0 && times[name] <= waitNearSec) {
+        util.log("「" + name + "」还剩 " + hms(times[name]) + "（≤ " + waitNearSec + "s），先处理其他台再原地等完收取");
+        nearDone.push({ name: name, readyAt: Date.now() + times[name] * 1000 });
+        continue;
+      }
+      if (times[name] > 120) {
+        util.log("「" + name + "」还剩 " + hms(times[name]) + "（总览读到），跳过");
+        continue;
       }
     }
 
-    if (RE.reward.test(t)) {
-      util.log("「" + name + "」有成品 → 点空白收取");
-      tapBlank();
-      got++;
-      sleep(2000);
-      ocrMod.clearCache();
-      t = text();
-    } else {
-      var coll = findText(RE.collect);
-      if (coll) {
-        util.log("「" + name + "」有「" + coll.text + "」→ 点击收取");
-        util.clickAt(coll.cx, coll.cy);
-        got++;
-        sleep(2000);
-        ocrMod.clearCache();
-        var okBtn = findText(/^\s*(确定|确认)\s*$/);
-        if (okBtn) {
-          util.clickAt(okBtn.cx, okBtn.cy);
-          sleep(1500);
-          ocrMod.clearCache();
+    var r = processStation(name, accKey, account);
+    got += r.got;
+    crafted += r.crafted;
+    if (r.remainSec > 0 && waitNearSec > 0 && r.remainSec <= waitNearSec) {
+      util.log("「" + name + "」只剩 " + hms(r.remainSec) + "（≤ " + waitNearSec + "s），稍后原地等完补收");
+      nearDone.push({ name: name, readyAt: Date.now() + r.remainSec * 1000 });
+    }
+  }
+
+  // 二次兜底：收完其他台子后，把只差 1~3 分钟的台子原地等完顺手收掉并补产
+  if (nearDone.length && S.running && !S.securityTripped) {
+    nearDone.sort(function (a, b) { return a.readyAt - b.readyAt; });
+    for (var j = 0; j < nearDone.length && S.running && !S.securityTripped; j++) {
+      var nd = nearDone[j];
+      var waitMs = nd.readyAt - Date.now() + 4500;
+      if (waitMs > (waitNearSec + 20) * 1000) continue;
+      if (waitMs > 0) {
+        util.log("原地等待「" + nd.name + "」制造完成（约 " + Math.ceil(waitMs / 1000) + " 秒）…");
+        var waitEnd = Date.now() + waitMs;
+        while (Date.now() < waitEnd && S.running && !S.securityTripped) {
+          sleep(Math.min(waitEnd - Date.now(), 2000));
         }
-        t = text();
       }
-    }
-
-    // 收取后可能已回到总览 → 重新点进制造页准备补产（动画未结束时首击易被吞，最多尝试 3 次）
-    for (var reopen = 1; reopen <= 3 && !RE.stationPage.test(t) && isOverview() && S.running; reopen++) {
-      util.log(reopen === 1
-        ? ("收取后回到总览 → 重新打开「" + name + "」")
-        : ("「" + name + "」仍在总览页 → 补点重试（第 " + reopen + " 次）"));
-      ocrMod.clearCache();
-      var hdr2 = findText(new RegExp(name)) || hdr;
-      if (!hdr2) break;
-      util.clickAt(hdr2.cx, hdr2.cy + 170);
-      sleep(2500);
-      ocrMod.clearCache();
-      t = text();
-    }
-
-    if (RE.stationPage.test(t)) {
-      if (craftAllowed(account)) {
-        if (craftHere(name, accKey, account)) crafted++;
-      } else {
-        util.log("「" + name + "」制造页（本账号未开启补产）");
+      if (!S.running || S.securityTripped) break;
+      if (!isOverview()) {
+        if (!backToLobby() || !enterOverview()) break;
       }
-    } else {
-      util.log("「" + name + "」状态不明: " + String(t).replace(/\n/g, " | ").slice(0, 200));
-      var btn0 = actionButton();
-      util.log("   动作按钮: " + (btn0 ? ("「" + btn0.text + "」@(" + Math.round(btn0.cx) + "," + Math.round(btn0.cy) + ")") : "没找到"));
-    }
-
-    if (!isOverview()) {
-      try { back(); } catch (e2) { /* ignore */ }
-      sleep(1600);
+      ocrMod.clearCache();
+      var r2 = processStation(nd.name, accKey, account);
+      got += r2.got;
+      crafted += r2.crafted;
     }
   }
 

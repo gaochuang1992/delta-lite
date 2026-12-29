@@ -43,7 +43,7 @@ function tapNear(re, fx, fy, maxDist) {
     }
   }
   if (!best || bestD > (maxDist || 400)) return false;
-  util.clickAt(best.cx, best.cy);
+  util.clickBox(best);
   util.log("OCR 点「" + best.text + "」@(" + Math.round(best.cx) + "," + Math.round(best.cy) + ")");
   return true;
 }
@@ -82,8 +82,8 @@ function tryDismissPopup(img) {
   if (wc < 100) return false;
 
   util.log("检测到全屏弹窗（亮度 " + Math.round(lum) + "）→ 点掉它");
-  util.clickPoint(p.popupClose[0], p.popupClose[1], 4);
-  sleep(1500);
+  util.clickPoint(p.popupClose[0], p.popupClose[1], 5);
+  util.sleepHuman(1500);
   return true;
 }
 
@@ -97,8 +97,8 @@ function tryEnterGamePopup() {
     if (it.cx < S.W * 0.25 || it.cx > S.W * 0.75) continue;
     if (it.cy < S.H * 0.45 || it.cy > S.H * 0.90) continue;
     util.log("检测到模式介绍弹窗 → 点「进入游戏」@(" + Math.round(it.cx) + "," + Math.round(it.cy) + ")");
-    util.clickAt(it.cx, it.cy);
-    sleep(2200);
+    util.clickBox(it);
+    util.sleepHuman(2200);
     ocrMod.clearCache();
     return true;
   }
@@ -114,10 +114,10 @@ function dismissCongrats() {
   for (var i = 0; i < list.length; i++) {
     if (/点击空白跳过/.test(list[i].text)) { hit = list[i]; break; }
   }
-  if (hit) util.clickAt(hit.cx, hit.cy);
-  else util.clickAt(S.W * 0.5, S.H * 0.93);
+  if (hit) util.clickBox(hit);
+  else util.clickAt(S.W * 0.5, S.H * 0.93, 24);
   util.log("关掉「获得奖励」弹窗");
-  sleep(1200);
+  util.sleepHuman(1200);
   return true;
 }
 
@@ -309,19 +309,24 @@ function run() {
   }
   util.log("游戏包名: " + (S.pkg || "(未解析)"));
 
+  S.currentAccountLabel = acc.name || "当前账号";
   if (!launchGame()) {
     util.log("启动游戏失败或游戏未登录，本轮中止");
     return false;
   }
+  if (S.securityTripped) return false;
 
   if (!enterLobby()) {
+    if (S.securityTripped) return false;
     util.log("进入大厅失败，本轮中止");
     return false;
   }
+  if (S.securityTripped) return false;
 
   if (cfg().session.collectSpecialOps) {
     try {
       if (!specialOps.run(acc)) {
+        if (S.securityTripped) return false;
         util.log("特勤处流程未完整结束");
         return false;
       }
@@ -330,6 +335,7 @@ function run() {
       return false;
     }
   }
+  if (S.securityTripped) return false;
 
   util.log("== 单账号收产流程完成 ==");
   return true;

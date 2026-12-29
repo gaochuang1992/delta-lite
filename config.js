@@ -44,7 +44,11 @@ module.exports = {
     /** 按制造完成时间智能筛选：未到点时不启动游戏 */
     smartFilter: true,
     /** 提前多少秒算「到点」（登录+进特勤处约 1 分钟） */
-    dueMarginSec: 60
+    dueMarginSec: 60,
+    /** 同账号台子合并窗口（分钟）：相差不超过此值的台子合并到最晚那台一次收齐；0 = 关闭 */
+    stationMergeMin: 15,
+    /** 进特勤处后，剩余不超过此秒数（默认 180s = 3 分钟）的台子会收完其他台后原地等完顺手补收；0 = 关闭 */
+    waitNearDoneSec: 180
   },
 
   /* ------------------------------------------------------------------
@@ -118,7 +122,11 @@ module.exports = {
     enterGameTexts: ["进入游戏", "开始游戏", "点击进入", "点击屏幕继续"],
     safeDismissTexts: [],
     dismissPopup: true,
-    popupDarkMean: 50
+    popupDarkMean: 50,
+    /** 点击落点随机偏移半径（像素，0 = 关闭） */
+    clickJitterPx: 6,
+    /** 操作间隔随机浮动（避免固定延时） */
+    humanDelay: true
   },
 
   /* ------------------------------------------------------------------
@@ -192,8 +200,12 @@ function _resetToBase() {
   module.exports.daemon.idleAction = _BASE.daemon.idleAction;
   module.exports.daemon.releaseWakeLock = _BASE.daemon.releaseWakeLock;
   module.exports.ui.autoRunOnStart = _BASE.ui.autoRunOnStart;
+  module.exports.ui.clickJitterPx = _BASE.ui.clickJitterPx;
+  module.exports.ui.humanDelay = _BASE.ui.humanDelay;
   module.exports.session.smartFilter = _BASE.session.smartFilter;
   module.exports.session.dueMarginSec = _BASE.session.dueMarginSec;
+  module.exports.session.stationMergeMin = _BASE.session.stationMergeMin;
+  module.exports.session.waitNearDoneSec = _BASE.session.waitNearDoneSec;
 }
 
 function _applyUser(u) {
@@ -225,10 +237,14 @@ function _applyUser(u) {
   }
   if (u.ui) {
     if (typeof u.ui.autoRunOnStart === "boolean") module.exports.ui.autoRunOnStart = u.ui.autoRunOnStart;
+    if (typeof u.ui.clickJitterPx === "number") module.exports.ui.clickJitterPx = u.ui.clickJitterPx;
+    if (typeof u.ui.humanDelay === "boolean") module.exports.ui.humanDelay = u.ui.humanDelay;
   }
   if (u.session) {
     if (typeof u.session.smartFilter === "boolean") module.exports.session.smartFilter = u.session.smartFilter;
     if (typeof u.session.dueMarginSec === "number") module.exports.session.dueMarginSec = u.session.dueMarginSec;
+    if (typeof u.session.stationMergeMin === "number") module.exports.session.stationMergeMin = u.session.stationMergeMin;
+    if (typeof u.session.waitNearDoneSec === "number") module.exports.session.waitNearDoneSec = u.session.waitNearDoneSec;
   }
 }
 

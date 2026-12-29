@@ -212,6 +212,13 @@ function daemonLoop() {
     } catch (e1) {
       util.log("本轮异常: " + e1);
     }
+
+    // 安全/封禁/交易行验证弹窗熔断：立即终止常驻循环，不再重试
+    if (S.securityTripped) {
+      util.log("⛔ 安全弹窗熔断已触发 → 立即终止常驻循环，请检查账号状态后再运行");
+      break;
+    }
+
     util.log(ok ? "===== 本轮执行成功 =====" : "===== 本轮执行失败 =====");
 
     fails = ok ? 0 : fails + 1;
