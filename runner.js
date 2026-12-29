@@ -8,6 +8,8 @@ var a11y = require("./lib/a11y.js");
 var ocrMod = require("./lib/ocr.js");
 var state = require("./lib/state.js");
 var craftState = require("./lib/craftState.js");
+var craftCatalog = require("./lib/craftCatalog.js");
+var cloud = require("./lib/cloud.js");
 var game = require("./lib/game.js");
 var S = state.S;
 var singleRun = require("./flows/singleRun.js");
@@ -55,14 +57,77 @@ function stopOtherInstances() {
   return killed;
 }
 
-/** 距离下次制造完成还有多少毫秒；0 = 立即执行 */
+/** 距离下次制造完成还有多少毫秒（含风控随机延时）；0 = 立即执行 */
 function dueWaitMs() {
   var key = cfg.singleKey || "default";
   var e = craftState.earliest(key);
   if (!e) return 0;
   var margin = (cfg.session && cfg.session.dueMarginSec ? cfg.session.dueMarginSec : 60) * 1000;
-  var w = (e - margin) - Date.now();
+  var delayMs = cloud.getCraftRandomDelayMs(e);
+  var w = (e - margin + delayMs) - Date.now();
   return w > 0 ? w : 0;
+}
+
+/** 处理平台下发的远程指令；返回 true 表示需要立刻唤醒执行 */
+function handleCloudCommands(cmds) {
+  if (!cmds || !cmds.length) return false;
+  var wakeNow = false;
+  for (var i = 0; i < cmds.length; i++) {
+    var cmd = cmds[i];
+    if (!cmd || !cmd.type) continue;
+    util.log("[cloud] 收到远程指令: " + cmd.type + " (" + (cmd.commandId || "") + ")");
+    if (cmd.type === "run_now") {
+      S.forceRun = true;
+      wakeNow = true;
+      cloud.reportTaskLogs([{
+        taskType: "system",
+        status: "success",
+        summary: "已接收立即执行指令",
+        commandId: cmd.commandId
+      }]);
+    } else if (cmd.type === "scan_catalog") {
+      var scanOk = false;
+      try {
+        scanOk = singleRun.scanCraft();
+        var cat = craftCatalog.load(true);
+        if (cat && cat.stations) cloud.reportCatalog(cat.stations);
+      } catch (eSc) {
+        util.log("[cloud] 执行 scan_catalog 异常: " + eSc);
+      }
+      cloud.reportTaskLogs([{
+        taskType: "system",
+        status: scanOk ? "success" : "failed",
+        summary: scanOk ? "扫描制造列表并已上报平台" : "扫描制造列表失败",
+        commandId: cmd.commandId
+      }]);
+    } else if (cmd.type === "pause" || cmd.type === "resume" || cmd.type === "clear_trip" || cmd.type === "sync_config") {
+      cloud.syncConfig();
+      if (cmd.type === "clear_trip") S.securityTripped = false;
+      cloud.reportTaskLogs([{
+        taskType: "system",
+        status: "success",
+        summary: "已执行平台指令: " + cmd.type,
+        commandId: cmd.commandId
+      }]);
+    }
+  }
+  return wakeNow;
+}
+
+/** 将本机 4 台制造进度与基础信息上报至群控平台 */
+function reportSingleAccountToCloud() {
+  if (!cloud.isEnabled()) return;
+  try {
+    var key = cfg.singleKey || "default";
+    var st = craftState.load(true);
+    var stationsState = (st && st.accounts && st.accounts[key]) || {};
+    cloud.reportAccounts([{
+      accountKey: key,
+      stationsState: stationsState
+    }]);
+  } catch (e) {
+    util.log("[cloud] 上报账号状态异常: " + e);
+  }
 }
 
 /** 空闲省电处理：单账号版不退出游戏/账号，仅按开关决定是否释放唤醒锁 */
@@ -93,6 +158,27 @@ function daemonLoop() {
 
   while (S.running) {
     reloadConfig("轮次开始");
+    handleCloudCommands(cloud.tickHeartbeat("idle", false));
+
+    // 平台暂停调度检查
+    if (cloud.isPaused()) {
+      if (!idle) { idle = true; leaveGameIdle(60000); }
+      sleep(15000);
+      continue;
+    }
+
+    // 休眠时间窗检查（如 00:00-08:00 不操作）
+    var sleepWin = cloud.checkSleepWindow();
+    if (sleepWin.sleeping && !S.forceRun) {
+      if (!idle) {
+        idle = true;
+        util.log("[休眠] 当前处于休眠时段 (" + sleepWin.window + ")，暂不操作");
+        leaveGameIdle(sleepWin.waitMs);
+      }
+      if (handleCloudCommands(cloud.tickHeartbeat("sleeping", false))) continue;
+      sleep(Math.min(sleepWin.waitMs, 30000));
+      continue;
+    }
 
     if (idle) {
       idle = false;
@@ -104,6 +190,8 @@ function daemonLoop() {
       continue;
     }
 
+    cloud.tickHeartbeat("running", true);
+    var roundStart = Date.now();
     var ok = false;
     try {
       ok = singleRun.run();
@@ -111,13 +199,28 @@ function daemonLoop() {
       util.log("本轮异常: " + e1);
     }
 
-    // 安全/封禁/交易行验证弹窗熔断：立即终止常驻循环，不再重试
+    // 安全/封禁/交易行验证弹窗熔断：立即上报平台并终止常驻循环
     if (S.securityTripped) {
       util.log("⛔ 安全弹窗熔断已触发 → 立即终止常驻循环，请检查账号状态后再运行");
+      cloud.reportTaskLogs([{
+        accountKey: cfg.singleKey || "default",
+        taskType: "risk_trip",
+        status: "failed",
+        summary: "触发安全/验证弹窗熔断，端侧已自动停机",
+        durationMs: Date.now() - roundStart
+      }]);
       break;
     }
 
     util.log(ok ? "===== 本轮执行成功 =====" : "===== 本轮执行失败 =====");
+    reportSingleAccountToCloud();
+    cloud.reportTaskLogs([{
+      accountKey: cfg.singleKey || "default",
+      taskType: "craft",
+      status: ok ? "success" : "failed",
+      summary: ok ? "特勤处轮询执行完成" : "特勤处轮询执行失败",
+      durationMs: Date.now() - roundStart
+    }]);
 
     fails = ok ? 0 : fails + 1;
     if (!S.running) break;
@@ -142,6 +245,12 @@ function daemonLoop() {
       if (Date.now() - lastReload > 30000) {
         lastReload = Date.now();
         reloadConfig("等待中");
+      }
+
+      if (handleCloudCommands(cloud.tickHeartbeat("idle", false))) break;
+      if (cloud.isPaused()) {
+        sleep(15000);
+        continue;
       }
 
       var wait = dueWaitMs();
