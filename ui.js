@@ -443,7 +443,6 @@ try {
         <checkbox text="补产总开关（收完自动重新制造）"/>
         <checkbox text="材料不足自动买（一键补齐）"/>
         <checkbox text="常驻定时轮询（到点自动收菜，仅授权一次投屏）"/>
-        <checkbox text="空闲时退出游戏省电"/>
         <checkbox text="空闲时释放唤醒锁（允许锁屏省电）"/>
         <checkbox text="被拉起后自动运行"/>
       </vertical>, null, false);
@@ -451,9 +450,8 @@ try {
     view.getChildAt(0).setChecked(cfg.craft.enabled);
     view.getChildAt(1).setChecked(cfg.craft.autoBuy);
     view.getChildAt(2).setChecked(!!(cfg.daemon && cfg.daemon.enabled));
-    view.getChildAt(3).setChecked(!(cfg.daemon && cfg.daemon.homeWhenIdle === false));
-    view.getChildAt(4).setChecked(!(cfg.daemon && cfg.daemon.releaseWakeLock === false));
-    view.getChildAt(5).setChecked(!!cfg.ui.autoRunOnStart);
+    view.getChildAt(3).setChecked(!(cfg.daemon && cfg.daemon.releaseWakeLock === false));
+    view.getChildAt(4).setChecked(!!cfg.ui.autoRunOnStart);
 
     dialogs.build({
       title: "开关设置",
@@ -466,17 +464,15 @@ try {
         userConfig.setFlag("craft", "enabled", view.getChildAt(0).isChecked());
         userConfig.setFlag("craft", "autoBuy", view.getChildAt(1).isChecked());
         userConfig.setFlag("daemon", "enabled", view.getChildAt(2).isChecked());
-        userConfig.setFlag("daemon", "homeWhenIdle", view.getChildAt(3).isChecked());
-        userConfig.setFlag("daemon", "releaseWakeLock", view.getChildAt(4).isChecked());
-        userConfig.setFlag("ui", "autoRunOnStart", view.getChildAt(5).isChecked());
+        userConfig.setFlag("daemon", "releaseWakeLock", view.getChildAt(3).isChecked());
+        userConfig.setFlag("ui", "autoRunOnStart", view.getChildAt(4).isChecked());
 
         cfg.craft.enabled = view.getChildAt(0).isChecked();
         cfg.craft.autoBuy = view.getChildAt(1).isChecked();
         if (!cfg.daemon) cfg.daemon = {};
         cfg.daemon.enabled = view.getChildAt(2).isChecked();
-        cfg.daemon.homeWhenIdle = view.getChildAt(3).isChecked();
-        cfg.daemon.releaseWakeLock = view.getChildAt(4).isChecked();
-        cfg.ui.autoRunOnStart = view.getChildAt(5).isChecked();
+        cfg.daemon.releaseWakeLock = view.getChildAt(3).isChecked();
+        cfg.ui.autoRunOnStart = view.getChildAt(4).isChecked();
 
         toast("已保存" + runningSuffix());
         refresh();

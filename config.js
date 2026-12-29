@@ -87,10 +87,8 @@ module.exports = {
     enabled: true,
     /** 距离下次到点超过多久时进入空闲省电状态 */
     idleAfterMs: 300000,
-    /** 空闲时离开游戏 */
-    homeWhenIdle: true,
-    /** 空闲离开方式: "exitgame" 退出游戏 | "app" 回到工具界面 | "home" 回桌面 */
-    idleAction: "exitgame",
+    /** 单账号版空闲时不退出游戏/账号 */
+    homeWhenIdle: false,
     /** 空闲时释放唤醒锁，允许自动熄屏锁屏省电 */
     releaseWakeLock: true
   },

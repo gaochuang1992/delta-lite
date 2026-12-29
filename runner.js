@@ -55,69 +55,6 @@ function stopOtherInstances() {
   return killed;
 }
 
-function exitGame() {
-  var pkg = S.pkg;
-  if (!pkg) return true;
-  if (!game.foreground(pkg)) return true;
-
-  for (var i = 1; i <= 3 && S.running; i++) {
-    if (!game.foreground(pkg)) {
-      util.log("游戏已退出");
-      return true;
-    }
-
-    try { back(); } catch (e0) { /* ignore */ }
-    sleep(1600);
-
-    var clicked = false;
-    try {
-      var btn = textMatches(/^(确定|确认|退出游戏|退出)$/).findOnce();
-      if (btn) {
-        try { btn.click(); } catch (e3) { /* ignore */ }
-        clicked = true;
-      }
-    } catch (e1) { /* ignore */ }
-
-    var dialogSeen = false;
-    if (!clicked && ocrMod.available()) {
-      try {
-        var list = ocrMod.items();
-        for (var k = 0; k < list.length; k++) {
-          var t = String(list[k].text || "");
-          if (/是否退出游戏|退出游戏/.test(t)) dialogSeen = true;
-          if (/^(确定|确认|退出游戏|退出)$/.test(t)) {
-            util.clickAt(list[k].cx, list[k].cy);
-            clicked = true;
-            break;
-          }
-        }
-      } catch (e4) { /* ignore */ }
-    }
-
-    if (!clicked && (!ocrMod.available() || dialogSeen)) {
-      util.clickPoint(0.599, 0.687, 4);
-      clicked = true;
-    }
-
-    if (clicked) {
-      for (var w = 0; w < 20 && S.running; w++) {
-        sleep(500);
-        if (!game.foreground(pkg)) {
-          util.log("游戏已退出");
-          return true;
-        }
-      }
-    }
-
-    if (!game.foreground(pkg)) {
-      util.log("游戏已退出");
-      return true;
-    }
-  }
-
-  return !game.foreground(pkg);
-}
-
 /** 距离下次制造完成还有多少毫秒；0 = 立即执行 */
 function dueWaitMs() {
   var key = cfg.singleKey || "default";
@@ -128,48 +65,9 @@ function dueWaitMs() {
   return w > 0 ? w : 0;
 }
 
+/** 空闲省电处理：单账号版不退出游戏/账号，仅按开关决定是否释放唤醒锁 */
 function leaveGameIdle(waitMs) {
   var acts = [];
-
-  if (cfg.daemon.homeWhenIdle !== false) {
-    var keepOn = (cfg.daemon.releaseWakeLock === false);
-    var act = keepOn ? String(cfg.daemon.idleAction || "exitgame") : "exitgame";
-    var left = false;
-
-    if (act === "exitgame") {
-      left = exitGame();
-      acts.push(left ? "退出游戏" : "退出游戏失败");
-    } else if (act === "home") {
-      try { home(); sleep(600); left = true; acts.push("回桌面"); } catch (eH) { /* ignore */ }
-    } else {
-      try {
-        var me = String(context.getPackageName());
-        app.launch(me);
-        sleep(1200);
-        var cur = "";
-        try { cur = String(currentPackage()); } catch (eCur) { cur = ""; }
-        if (cur === me) {
-          left = true;
-          acts.push("回到 APP 界面");
-        }
-      } catch (eA) { /* ignore */ }
-    }
-
-    if (!left) {
-      try {
-        var me2 = String(context.getPackageName());
-        app.launch(me2);
-        sleep(1000);
-        var cur2 = "";
-        try { cur2 = String(currentPackage()); } catch (eC2) { cur2 = ""; }
-        if (cur2 === me2) acts.push("回到 APP 界面(兜底)");
-        else { home(); sleep(600); acts.push("回桌面(兜底)"); }
-      } catch (eH2) {
-        try { home(); sleep(600); acts.push("回桌面(兜底)"); } catch (eH3) { /* ignore */ }
-      }
-    }
-  }
-
   if (cfg.daemon.releaseWakeLock !== false) {
     try {
       device.cancelKeepingAwake();
@@ -180,7 +78,7 @@ function leaveGameIdle(waitMs) {
     acts.push("保持屏幕常亮");
   }
 
-  util.log("空闲 " + Math.round((waitMs || 0) / 60000) + " 分钟 → " + acts.join(" + "));
+  util.log("空闲 " + Math.round((waitMs || 0) / 60000) + " 分钟（不退出游戏）→ " + acts.join(" + "));
 }
 
 function daemonLoop() {
